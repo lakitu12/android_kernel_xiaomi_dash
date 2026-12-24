@@ -89,6 +89,15 @@ export 全塞在 `drivers/android/vendor_hooks.c`（该 TU 有 `CREATE_TRACE_POI
 `.github/scripts/patch-kcrctab.py` 保留为诊断工具（CI 不再调用）：先全量 diff kcrctab 定位
 符号，再用它临时钉值验证是不是这个 CRC 的问题。
 
+## cap_capable 权限检查
+
+dash-w-oss 在清理工厂构建补丁时把 `security/commoncap.c` 的 `#ifdef CONFIG_FACTORY_BUILD`
+和 `#else` 一起删掉，只留下 `cap_capable()` 的 `if (ns == cred->user_ns) return 0;`。
+正常构建下这会放行所有同 user_ns 的 capability 检查：`capable()` 恒真，
+`capable_wrt_inode_uidgid()` / `ns_capable()` 也跟着失效。上游本来是
+`return cap_raised(cred->cap_effective, cap) ? 0 : -EPERM;`，本树恢复这一行；
+`.github/scripts/verify-tree.sh` 断言它存在，基底同步带回时 CI 直接失败。
+
 ## 合并小米树时要注意的两处
 
 - `drivers/Makefile` 末尾是 MTK 的 `include $(srctree)/$(KCONFIG_EXT_PREFIX)Makefile.ext`，

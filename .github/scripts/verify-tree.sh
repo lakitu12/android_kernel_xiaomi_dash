@@ -141,9 +141,18 @@ grep -qE '^#define PID_MAX_LIMIT[[:space:]]+PID_MAX_DEFAULT' "$TREE/include/linu
 grep -q 'pid_max_max = PID_MAX_DEFAULT' "$TREE/kernel/pid.c" \
   || fail "pid_max_max hard clamp missing from kernel/pid.c"
 
+# ------------------------------------------------ capability check (factory-build residue)
+# dash-w-oss 清理 CONFIG_FACTORY_BUILD 时把 commoncap.c 的 #ifdef/#else 一起删掉，
+# 留下无条件 return 0：同 user_ns 的 capability 检查全部放行，capable() 恒真，
+# capable_wrt_inode_uidgid -> ns_capable 同样受影响。基底同步会被带回来，这里钉死。
+grep -q 'return cap_raised(cred->cap_effective, cap) ? 0 : -EPERM;' \
+    "$TREE/security/commoncap.c" \
+  || fail "cap_capable() must use cap_raised(cred->cap_effective, cap) (unconditional return 0 from the Xiaomi base is back)"
+
 echo "in-tree dash delta verified:"
 echo "  trusty-rescue      driver + Kconfig/Makefile hook + nvhe cmdline + CONFIG_TRUSTY_RESCUE=y"
 echo "  DroidSpaces        SYSVIPC kABI padding in sched.h + dash_gki.fragment (SYSVIPC/IPC_NS/PID_NS/DEVTMPFS/MACVLAN/NAT66/..., MODULE_SIG_PROTECT off, CFS_BANDWIDTH/CGROUP_PIDS off), gki_defconfig untouched"
 echo "  os4-vendor-hooks   13 tracehooks from the ACK tree, all called, export split kept (11 + 2), KMI list wired (13 hooks + LZ4 + find_user/free_uid/futex)"
 echo "  pid-max-clamp      pid space clamped to 32768"
+echo "  capability         cap_capable() uses cap_raised (no factory-build return 0)"
 echo "  (binary gates still to run after the build: CONFIG checks, __ksymtab_*, KCFI hashes)"
