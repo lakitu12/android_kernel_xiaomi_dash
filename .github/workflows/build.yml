@@ -169,33 +169,36 @@ jobs:
           # Why the pin is on `builtin` and not on a release tag: the release line
           # (main) carries ZERO KSU_SUSFS Kconfig symbols - verified on v4.3.0
           # (2026-10-29) with `grep -c KSU_SUSFS kernel/Kconfig` = 0, while
-          # builtin@4bec532 = 11. `builtin` publishes no tags/releases.
+          # builtin@4bec532 = 11 and builtin@c776d8ab = 12. `builtin` publishes
+          # no tags/releases.
           #
-          # KSU 4bec532 (2026-11-16 01:23 +0800) - first pin on the rebranded line.
-          # Upstream 2026-11-16 c60f21b9 "rename SukiSU-Ultra to SukiSU-Nova /
-          # Rebrand the project and start a fresh 3.x version line" moved the repos
-          # to the SukiSU-Nova org AND reset the version line:
-          #   old (b16e899a) VERSION_BASE 40000 / VERSION_TAG 4.2.1
-          #   new (4bec532)  VERSION_BASE 30000 / VERSION_TAG 3.0.0
-          # `builtin` carried that reset too (it is not a child of main, but its
-          # Makefile is already on the 3.x numbers), so a kernel built from this
-          # pin reports a 3.x version and needs a SukiSU Nova 3.x manager APK.
-          # Do not mix it with a 4.x Ultra APK.
-          #   + adds KSU_SUSFS_PRIORITY_UID_FILTER -> Kconfig now exposes 11
-          #     ^config KSU_SUSFS entries (was 10 at b16e899a)
-          # Previous pins: b16e899a555e (2026-10-30, 4.x line), b59170724cdc (2026-10-27).
-          KSU_PIN=4bec532dd447e2852aa8932afa768255350c103a
-          # 上游 2026-11 把仓库从 ShirkNeko/ 与 SukiSU-Ultra/ 迁到 SukiSU-Nova/ 组织；
-          # 旧名对 raw.githubusercontent.com 不再可靠（kpimg 实测 404，run 44008064045）。
+          # KSU c776d8ab (2026-12-17 19:05 +0800) - builtin tip in the v3.0.1
+          # release window (v3.0.1 tag: 2026-12-21). Previous pin: 4bec532
+          # (2026-11-16, Nova 3.0.0).
+          #   + adds KSU_SUSFS_INLINE_HOOK -> Kconfig now exposes 12
+          #     ^config KSU_SUSFS entries (was 11 at 4bec532); INLINE_HOOK is
+          #     the only supported hook backend while SUSFS is enabled.
+          #   + UAPI is now 7 (was 6). Kernel and manager must be on the same UAPI
+          #     line: use the Nova 3.0.1 manager APK with this kernel; do not mix
+          #     it with the 3.0.0 (UAPI 6) or 4.x Ultra APKs.
+          #   + mount_hide chains the installed proc_mounts.show instead of
+          #     comparing a kallsyms address, so the 5.10 CFI jump-table patch
+          #     used by marble is no longer needed (removed there; this tree
+          #     never needed it).
+          # Previous pins: 4bec532dd447 (2026-11-16, 3.0.0), b16e899a555e
+          # (2026-10-30, 4.x line), b59170724cdc (2026-10-27).
+          KSU_PIN=c776d8abddc2e67a4cfed5f2b6acff0f6869ada1
+          # 上游仓库迁到自建 Forgejo：2026-12-21 的 v3.0.1 起，release、产物和管理器
+          # 更新源都在 https://git.nya.shirkneko.top:20003/shirkneko/SukiSU；GitHub 镜像
+          # 没跟上，它的 builtin 还停在 4bec532（3.0.0），c776d8ab 只在 Forgejo 上。
           #
-          # 2026-11-24：不再调用上游 setup.sh。main 分支的 setup.sh 已把 clone 源换成
-          # 第三方自建 Gitea（git.zako.shirkneko.top:20004/shirkneko/SukiSU），那份历史里
-          # 没有 builtin@b16e899a -> checkout 静默失败（"Checkout default branch"），拿到
-          # 的是无 KSU_SUSFS 的默认分支，配对门禁报 10 个 ksu_*() 缺失（run 44980731191）。
-          # setup.sh 本身不 pin、克隆源还会漂，所以这里自己 clone + checkout + 注入：
+          # 2026-11-24：不再调用上游 setup.sh。它 clone 源漂过（ShirkNeko -> SukiSU-Ultra
+          # -> 自建 Gitea/Forgejo），在不含 pin 的历史里会静默落到无 KSU_SUSFS 的默认
+          # 分支（run 44980731191，配对门禁报 10 个 ksu_*() 缺失）；它还会 git pull，
+          # 不受 pin 控制。所以这里自己 clone + checkout + 注入：
           # 内容与 builtin 分支 setup.sh 的三步（symlink / drivers/Makefile /
           # drivers/Kconfig）等价，只是把"从哪 clone、检出哪个提交"拿回自己手里。
-          git clone -q --filter=blob:none https://github.com/SukiSU-Nova/SukiSU-Nova.git "$HOME/gki/KernelSU"
+          git clone -q https://git.nya.shirkneko.top:20003/shirkneko/SukiSU.git "$HOME/gki/KernelSU"
           git -C "$HOME/gki/KernelSU" checkout -q "$KSU_PIN"
           [ "$(git -C "$HOME/gki/KernelSU" rev-parse HEAD)" = "$(git -C "$HOME/gki/KernelSU" rev-parse "$KSU_PIN")" ] \
             || { echo "::error::KSU checkout != KSU_PIN $KSU_PIN"; exit 1; }
@@ -233,16 +236,17 @@ jobs:
 
           # KSU_OPTS=inert：KSU 代码仍在镜像里（布局/体积不变），但 kernelsu_init 立刻返回，
           # 不注册任何 hook/LSM/符号。用来区分「是 KSU 的逻辑」还是「KSU 在镜像里这件事」。
+          # 新 builtin 的 unity 布局把 init 从 ksu_main.c 挪到 core/boot.c，签名带 static。
           if echo ",${KSU_OPTS}," | grep -q ',inert,'; then
-            python3 - "$KSU_DIR/ksu_main.c" <<'PYEOF'
+            python3 - "$KSU_DIR/core/boot.c" <<'PYEOF'
           import re, sys
           p = sys.argv[1]
           s = open(p).read()
-          m = re.search(r'int __init kernelsu_init\(void\)\n\{\n', s)
+          m = re.search(r'static int __init kernelsu_init\(void\)\n\{\n', s)
           if not m:
               sys.exit('kernelsu_init signature not found')
           ins = ('static bool ksu_inert_build = true;\n\n'
-                 'int __init kernelsu_init(void)\n{\n'
+                 'static int __init kernelsu_init(void)\n{\n'
                  '\tif (ksu_inert_build) {\n'
                  '\t\tpr_info("kernelsu: INERT build, no hooks installed\\n");\n'
                  '\t\treturn 0;\n'
@@ -251,7 +255,7 @@ jobs:
           open(p, 'w').write(s)
           print('inert patch applied')
           PYEOF
-            grep -n -A4 'int __init kernelsu_init' "$KSU_DIR/ksu_main.c" | head -10
+            grep -n -A4 'int __init kernelsu_init' "$KSU_DIR/core/boot.c" | head -10
           fi
 
           # SUSFS kernel-side files + GKI patch. Branch gki-android15-6.6 EXISTS
@@ -276,11 +280,14 @@ jobs:
           # which 9311456 does not provide - verified locally, the pairing gate
           # rejects that combination. Both arrive with 8934afa "kernel & KernelSU:
           # Refactor selinux_hide(...)".
-          # f98f082 (2026-11-15 "kernel & KernelSU: Sync with upstream") is the
-          # branch tip from the same window as the KSU pin and carries them
-          # (SUSFS v2.4.0, was v2.3.0). Its 50_ patch also brings the selinux
-          # services.c/status.c hooks the new KSU expects.
-          SUSFS_PIN=f98f08223bbf469cc0a1542166383d253557fc32
+          # 07b2a14 (2026-12-24 "KernelSU: Sync with upstream") is the current
+          # gki-android15-6.6 tip in the same window as KSU c776d8ab (12-17): it
+          # keeps SUSFS v2.4.0 (the ABI v3.0.1 matches) and brings the December
+          # SUSFS changes required alongside the refactored KSU tree - the
+          # scripts/kallsyms symbol-hide refactor (58c8f25), selinux_hide
+          # optimisations/fixes and the updated ksu/susfs symbol list (d7351e7).
+          # The previous f98f082 (2026-11-15) was the pair for 4bec532.
+          SUSFS_PIN=07b2a14499589df95de0cec1acb9d65054ba118e
           git clone -q https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android15-6.6 /tmp/susfs4ksu
           git -C /tmp/susfs4ksu checkout -q "$SUSFS_PIN"
           # Fail-fast #2 (the full both-direction check runs right after the 50_
@@ -309,8 +316,8 @@ jobs:
           # cwd is common/ here (the symlink was created in ~/gki), so use the
           # tree-relative path; grep -c exits 1 on zero matches -> || true.
           KSU_SUSFS_CFG=$(grep -c '^config KSU_SUSFS' drivers/kernelsu/Kconfig || true)
-          [ "$KSU_SUSFS_CFG" = "11" ] \
-            || { echo "::error::KSU tree exposes $KSU_SUSFS_CFG KSU_SUSFS Kconfig entries, want 11 (pin drifted to a release/main commit?)"; exit 1; }
+          [ "$KSU_SUSFS_CFG" = "12" ] \
+            || { echo "::error::KSU tree exposes $KSU_SUSFS_CFG KSU_SUSFS Kconfig entries, want 12 (pin drifted to a release/main commit?)"; exit 1; }
           echo "--- pinned versions ---"
           echo "  KSU    $KSU_PIN ($(git -C ../KernelSU log -1 --format=%cd --date=short))"
           echo "  SUSFS  $SUSFS_PIN  $SUSFS_VER ($(git -C /tmp/susfs4ksu log -1 --format=%cd --date=short))"
@@ -344,7 +351,7 @@ jobs:
           sed -i 's/POST_DEFCONFIG_CMDS="check_defconfig"/POST_DEFCONFIG_CMDS="true"/' \
             ~/gki/common/build.config.gki || true
           DEFCONFIG=~/gki/common/arch/arm64/configs/gki_defconfig
-          for CFG in KSU KPM KSU_MANUAL_SU KSU_SUSFS KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP KSU_SUSFS_PRIORITY_UID_FILTER; do
+          for CFG in KSU KPM KSU_MANUAL_SU KSU_SUSFS KSU_SUSFS_INLINE_HOOK KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP KSU_SUSFS_PRIORITY_UID_FILTER; do
             sed -i "/^# CONFIG_${CFG} is not set/d; /^CONFIG_${CFG}=/d" "$DEFCONFIG"
             echo "CONFIG_${CFG}=y" >> "$DEFCONFIG"
           done
